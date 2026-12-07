@@ -142,7 +142,7 @@ jobs:
 
 
       - name: Check GitHub OIDC subject 
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const token = await core.getIDToken('sts.amazonaws.com');
@@ -158,7 +158,7 @@ jobs:
             core.info(`Owner ID: ${payload.repository_owner_id}`);
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6.3.0
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
