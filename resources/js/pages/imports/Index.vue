@@ -1,20 +1,18 @@
 <script setup lang="ts">
-import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import { Head, router, usePage } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
     AlertCircle,
     CheckCircle2,
-    Clock,
     CloudUpload,
-    ExternalLink,
     FileSpreadsheet,
     Loader2,
     RefreshCw,
-    Send,
     Unlink,
     Upload,
 } from '@lucide/vue';
 import { echo } from '@/echo';
+import { getImportView } from './importView';
 import Button from '@/components/ui/button/Button.vue';
 import Card from '@/components/ui/card/Card.vue';
 import CardContent from '@/components/ui/card/CardContent.vue';
@@ -86,12 +84,28 @@ const props = defineProps<{
     quickbooksConnection?: QuickBooksConnection | null;
 }>();
 
-const page = usePage<{ currentTeam: { slug: string } | null }>();
+const page = usePage<{
+    currentTeam: { slug: string } | null;
+    errors?: Record<string, string>;
+}>();
 const imports = ref<ImportSummary[]>([...props.imports]);
 const selectedId = ref<string | null>(imports.value[0]?.id ?? null);
 const selected = computed(
     () => imports.value.find((item) => item.id === selectedId.value) ?? null,
 );
+const selectedView = computed(() =>
+    selected.value
+        ? getImportView(
+              selected.value,
+              Boolean(props.quickbooksConnection?.connected),
+              props.canManageImports,
+          )
+        : null,
+);
+const activeDetailView = ref<'records' | 'errors'>('records');
+const detailLoading = ref(false);
+const detailError = ref(false);
+let detailRequest = 0;
 const errors = ref<ImportError[]>([]);
 const errorsMeta = ref<{ current_page: number; last_page: number } | null>(
     null,
@@ -101,6 +115,7 @@ const recordsMeta = ref<{ current_page: number; last_page: number } | null>(
     null,
 );
 const file = ref<File | null>(null);
+const fileInputKey = ref(0);
 const uploading = ref(false);
 const syncingQbo = ref(false);
 const connectionAvailable = ref(Boolean(echo));
@@ -146,13 +161,6 @@ const canRetry = computed(
         (selected.value?.status === 'failed' ||
             (selected.value?.status === 'completed' &&
                 selected.value.failedCount > 0)),
-);
-const canSyncQbo = computed(
-    () =>
-        props.canManageImports &&
-        props.quickbooksConnection?.connected &&
-        selected.value?.status === 'completed' &&
-        selected.value?.qboSyncStatus !== 'syncing',
 );
 const qboPercentage = computed(() => {
     if (selected.value?.qboSyncStatus === 'synced') return 100;
@@ -213,24 +221,35 @@ function applyProgress(event: ImportProgressEvent): void {
 
 async function loadImport(
     id = selectedId.value,
-    errorPage = 1,
-    recordPage = 1,
+    errorPage = errorsMeta.value?.current_page ?? 1,
+    recordPage = recordsMeta.value?.current_page ?? 1,
 ): Promise<void> {
-    if (!id) return;
-    const response = await fetch(
-        `${baseUrl.value}/${id}?errors_page=${errorPage}&records_page=${recordPage}`,
-        {
-            headers: { Accept: 'application/json' },
-            credentials: 'same-origin',
-        },
-    );
-    if (!response.ok) return;
-    const data = await response.json();
-    mergeImport(data.import);
-    errors.value = data.errors.data;
-    errorsMeta.value = data.errors;
-    records.value = data.records.data;
-    recordsMeta.value = data.records;
+    if (!id || id !== selectedId.value) return;
+    const request = ++detailRequest;
+    detailLoading.value = true;
+    detailError.value = false;
+    try {
+        const response = await fetch(
+            `${baseUrl.value}/${id}?errors_page=${errorPage}&records_page=${recordPage}`,
+            {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+            },
+        );
+        if (!response.ok) throw new Error('Unable to load import details');
+        const data = await response.json();
+        if (request !== detailRequest || id !== selectedId.value) return;
+        mergeImport(data.import);
+        errors.value = data.errors.data;
+        errorsMeta.value = data.errors;
+        records.value = data.records.data;
+        recordsMeta.value = data.records;
+    } catch {
+        if (request === detailRequest && id === selectedId.value)
+            detailError.value = true;
+    } finally {
+        if (request === detailRequest) detailLoading.value = false;
+    }
 }
 
 function subscribe(): void {
@@ -283,7 +302,7 @@ function subscribe(): void {
 function startPolling(): void {
     if (poller || !isActive.value) return;
     poller = setInterval(() => {
-        void loadImport();
+        if (!detailLoading.value) void loadImport();
     }, 1500);
 }
 function stopPolling(): void {
@@ -300,9 +319,12 @@ function upload(autoSyncQbo = false): void {
         {
             forceFormData: true,
             preserveScroll: true,
+            onSuccess: () => {
+                file.value = null;
+                fileInputKey.value++;
+            },
             onFinish: () => {
                 uploading.value = false;
-                file.value = null;
             },
         },
     );
@@ -343,10 +365,15 @@ function syncToQuickBooks(): void {
 }
 
 watch(selectedId, (id) => {
+    detailRequest++;
     stopPolling();
     subscriptionReady.value = false;
+    activeDetailView.value = 'records';
+    detailError.value = false;
     errors.value = [];
+    errorsMeta.value = null;
     records.value = [];
+    recordsMeta.value = null;
     if (id) {
         void loadImport(id);
         subscribe();
@@ -405,540 +432,451 @@ onBeforeUnmount(() => {
 
 <template>
     <Head title="Invoice imports" />
-    <div class="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-4 md:p-8">
-        <div
-            class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+    <div class="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-4 md:p-8">
+        <header
+            class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
         >
-            <div class="flex items-center gap-3">
-                <FileSpreadsheet class="size-7" />
+            <div class="flex items-start gap-3">
+                <FileSpreadsheet class="mt-1 size-6 shrink-0" />
                 <div>
                     <h1 class="text-2xl font-semibold">Invoice imports</h1>
                     <p class="text-muted-foreground text-sm">
-                        Upload QuickBooks Excel templates and synchronize
-                        invoices directly to QuickBooks Online.
+                        Upload a workbook and review its invoices and QuickBooks
+                        status.
                     </p>
                 </div>
             </div>
-
-            <!-- QuickBooks Online Connection Status Badge & Button -->
-            <div class="flex items-center gap-2">
-                <template v-if="quickbooksConnection?.connected">
-                    <div
-                        class="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-sm text-emerald-700 dark:text-emerald-300"
+            <div class="flex flex-wrap items-center gap-2">
+                <span
+                    v-if="quickbooksConnection?.connected"
+                    class="inline-flex items-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300"
+                >
+                    <CheckCircle2 class="size-4" /> QuickBooks connected<span
+                        v-if="quickbooksConnection.companyName"
                     >
-                        <CheckCircle2
-                            class="size-4 text-emerald-600 dark:text-emerald-400"
-                        />
-                        <span
-                            >QuickBooks Connected
-                            <strong v-if="quickbooksConnection.companyName"
-                                >({{
-                                    quickbooksConnection.companyName
-                                }})</strong
-                            ></span
-                        >
-                    </div>
-                    <Button
-                        v-if="canManageImports"
-                        variant="ghost"
-                        size="sm"
-                        class="text-muted-foreground hover:text-destructive text-xs"
-                        title="Disconnect QuickBooks"
-                        @click="disconnectQuickBooks"
+                        · {{ quickbooksConnection.companyName }}</span
                     >
-                        <Unlink class="mr-1 size-3.5" /> Disconnect
-                    </Button>
-                </template>
-                <template v-else-if="canManageImports">
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        class="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
-                        @click="connectQuickBooks"
-                    >
-                        <CloudUpload class="mr-1.5 size-4" /> Connect QuickBooks
-                        Online
-                    </Button>
-                </template>
-            </div>
-        </div>
-
-        <!-- Upload Card -->
-        <Card v-if="canManageImports">
-            <CardHeader
-                ><CardTitle>Upload an invoice workbook</CardTitle></CardHeader
-            >
-            <CardContent
-                class="flex flex-col gap-3 sm:flex-row sm:items-center"
-            >
-                <Input
-                    type="file"
-                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                    @change="
-                        file =
-                            ($event.target as HTMLInputElement).files?.[0] ??
-                            null
+                </span>
+                <Button
+                    v-if="quickbooksConnection?.connected && canManageImports"
+                    variant="ghost"
+                    size="sm"
+                    @click="disconnectQuickBooks"
+                >
+                    <Unlink class="mr-1.5 size-4" /> Disconnect
+                </Button>
+                <Button
+                    v-else-if="
+                        !quickbooksConnection?.connected && canManageImports
                     "
-                />
-                <div class="flex items-center gap-2">
-                    <Button
-                        v-if="quickbooksConnection?.connected"
-                        :disabled="!file || uploading"
-                        class="bg-emerald-600 whitespace-nowrap text-white hover:bg-emerald-700"
-                        @click="upload(true)"
+                    variant="outline"
+                    size="sm"
+                    @click="connectQuickBooks"
+                >
+                    Connect QuickBooks
+                </Button>
+            </div>
+        </header>
+
+        <Card v-if="canManageImports">
+            <CardContent
+                class="flex flex-col gap-4 py-5 lg:flex-row lg:items-end"
+            >
+                <div class="min-w-0 flex-1 space-y-2">
+                    <label
+                        for="invoice-workbook"
+                        class="block text-sm font-medium"
+                        >New import</label
                     >
-                        <CloudUpload class="mr-1.5 size-4" />
-                        {{
-                            uploading
-                                ? 'Uploading…'
-                                : 'Start import to QBO (Queue)'
-                        }}
-                    </Button>
+                    <Input
+                        id="invoice-workbook"
+                        :key="fileInputKey"
+                        type="file"
+                        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        @change="
+                            file =
+                                ($event.target as HTMLInputElement)
+                                    .files?.[0] ?? null
+                        "
+                    />
+                    <p class="text-muted-foreground text-xs">
+                        Choose a QuickBooks Excel workbook (.xlsx).
+                    </p>
+                    <p
+                        v-if="page.props.errors?.file"
+                        class="text-destructive text-xs"
+                        role="alert"
+                    >
+                        {{ page.props.errors.file }}
+                    </p>
+                </div>
+                <div class="flex flex-wrap gap-2">
                     <Button
-                        :disabled="!file || uploading"
                         variant="outline"
-                        class="whitespace-nowrap"
+                        :disabled="!file || uploading"
                         @click="upload(false)"
                     >
                         <Upload class="mr-1.5 size-4" />
-                        {{ uploading ? 'Uploading…' : 'Start import' }}
+                        {{ uploading ? 'Uploading…' : 'Import workbook' }}
+                    </Button>
+                    <Button
+                        v-if="quickbooksConnection?.connected"
+                        :disabled="!file || uploading"
+                        @click="upload(true)"
+                    >
+                        <CloudUpload class="mr-1.5 size-4" /> Import and sync
                     </Button>
                 </div>
             </CardContent>
         </Card>
 
-        <!-- Main Workspace -->
-        <div class="grid gap-6 lg:grid-cols-[20rem_1fr]">
-            <!-- Sidebar: Recent Imports -->
-            <Card>
-                <CardHeader><CardTitle>Recent imports</CardTitle></CardHeader>
-                <CardContent class="space-y-2">
+        <div class="grid min-w-0 gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
+            <Card class="h-fit min-w-0">
+                <CardHeader class="pb-3"
+                    ><CardTitle class="text-base"
+                        >Recent imports</CardTitle
+                    ></CardHeader
+                >
+                <CardContent class="max-h-[36rem] space-y-1 overflow-y-auto">
+                    <p
+                        v-if="imports.length === 0"
+                        class="text-muted-foreground pb-3 text-sm"
+                    >
+                        No imports yet. Upload a workbook to get started.
+                    </p>
                     <button
                         v-for="item in imports"
                         :key="item.id"
-                        class="w-full rounded-md border p-3 text-left text-sm transition-colors"
+                        type="button"
+                        class="w-full rounded-md border px-3 py-2.5 text-left transition-colors"
                         :class="
                             selectedId === item.id
                                 ? 'border-primary bg-muted'
-                                : 'hover:bg-muted/50'
+                                : 'hover:bg-muted/50 border-transparent'
+                        "
+                        :aria-current="
+                            selectedId === item.id ? 'true' : undefined
                         "
                         @click="selectedId = item.id"
                     >
-                        <div class="truncate font-medium">
-                            {{ item.filename }}
-                        </div>
-                        <div
-                            class="text-muted-foreground mt-1 flex items-center justify-between text-xs"
+                        <span
+                            class="block truncate text-sm font-medium"
+                            :title="item.filename"
+                            >{{ item.filename }}</span
                         >
+                        <span
+                            class="text-muted-foreground mt-1 block text-xs"
+                            >{{
+                                new Date(item.createdAt).toLocaleString()
+                            }}</span
+                        >
+                        <span class="mt-1 flex flex-wrap gap-x-2 text-xs">
                             <span
-                                >{{ formatStatus(item.status) }} ·
-                                {{ item.percentage }}%</span
+                                >{{ formatStatus(item.status)
+                                }}<template v-if="item.status === 'processing'">
+                                    {{ item.percentage }}%</template
+                                ></span
                             >
                             <span
                                 v-if="
                                     item.qboSyncStatus &&
                                     item.qboSyncStatus !== 'not_synced'
                                 "
-                                class="font-medium text-emerald-600 dark:text-emerald-400"
+                                :class="
+                                    item.qboSyncStatus === 'failed' ||
+                                    item.qboSyncStatus === 'partially_synced'
+                                        ? 'text-destructive'
+                                        : 'text-emerald-700 dark:text-emerald-300'
+                                "
+                                >QBO
+                                {{ formatQboStatus(item.qboSyncStatus) }}</span
                             >
-                                QBO: {{ formatQboStatus(item.qboSyncStatus) }}
-                            </span>
-                        </div>
+                        </span>
                     </button>
-                    <p
-                        v-if="imports.length === 0"
-                        class="text-muted-foreground text-sm"
-                    >
-                        No imports yet.
-                    </p>
                 </CardContent>
             </Card>
 
-            <!-- Detail Pane -->
-            <Card v-if="selected">
-                <CardHeader class="flex-row items-center justify-between gap-4">
-                    <div>
-                        <CardTitle>{{ selected.filename }}</CardTitle>
-                        <p class="text-muted-foreground mt-1 text-sm">
-                            {{ formatStatus(selected.status) }} ·
-                            {{ selected.processedRows }} /
-                            {{ selected.totalRows }} rows
-                        </p>
+            <Card v-if="selected && selectedView" class="min-w-0">
+                <CardHeader class="space-y-4">
+                    <div
+                        class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
+                    >
+                        <div class="min-w-0">
+                            <CardTitle class="text-lg break-all">{{
+                                selected.filename
+                            }}</CardTitle>
+                            <p class="text-muted-foreground mt-1 text-xs">
+                                Uploaded
+                                {{
+                                    new Date(
+                                        selected.createdAt,
+                                    ).toLocaleString()
+                                }}
+                            </p>
+                        </div>
+                        <span
+                            class="w-fit rounded-full px-2.5 py-1 text-xs font-medium"
+                            :class="
+                                selectedView.outcome === 'Needs attention'
+                                    ? 'bg-destructive/10 text-destructive'
+                                    : selectedView.outcome === 'Completed'
+                                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-muted text-foreground'
+                            "
+                            >{{ selectedView.outcome }}</span
+                        >
                     </div>
-
-                    <div class="flex items-center gap-2">
-                        <!-- Start Import to QBO Button -->
+                    <div
+                        class="grid gap-3 border-y py-4 text-sm sm:grid-cols-3"
+                    >
+                        <div>
+                            <span class="text-muted-foreground block text-xs"
+                                >Spreadsheet</span
+                            ><strong class="font-medium">{{
+                                selectedView.parseSummary
+                            }}</strong>
+                        </div>
+                        <div>
+                            <span class="text-muted-foreground block text-xs"
+                                >Row errors</span
+                            ><strong
+                                class="font-medium"
+                                :class="
+                                    selected.failedCount
+                                        ? 'text-destructive'
+                                        : ''
+                                "
+                                >{{ selected.failedCount }}</strong
+                            >
+                        </div>
+                        <div>
+                            <span class="text-muted-foreground block text-xs"
+                                >QuickBooks</span
+                            ><strong
+                                class="font-medium"
+                                :class="
+                                    selected.qboSyncStatus === 'failed' ||
+                                    selected.qboSyncStatus ===
+                                        'partially_synced'
+                                        ? 'text-destructive'
+                                        : ''
+                                "
+                                >{{ selectedView.syncSummary }}</strong
+                            >
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
                         <Button
-                            v-if="
-                                quickbooksConnection?.connected &&
-                                canManageImports
-                            "
+                            v-if="selectedView.syncAction"
                             size="sm"
-                            class="bg-emerald-600 text-white shadow-sm hover:bg-emerald-700"
-                            :disabled="
-                                selected.status !== 'completed' ||
-                                syncingQbo ||
-                                selected.qboSyncStatus === 'syncing'
+                            :variant="
+                                selected.qboSyncStatus === 'synced'
+                                    ? 'outline'
+                                    : 'default'
                             "
+                            :disabled="syncingQbo"
                             @click="syncToQuickBooks"
                         >
-                            <Send class="mr-1.5 size-4" />
-                            <span v-if="selected.status === 'processing'"
-                                >Processing ({{ selected.percentage }}%)…</span
-                            >
-                            <span
-                                v-else-if="
-                                    syncingQbo ||
-                                    selected.qboSyncStatus === 'syncing'
-                                "
-                                >Importing to QBO via Queue…</span
-                            >
-                            <span
-                                v-else-if="selected.qboSyncStatus === 'synced'"
-                                >Re-import to QBO</span
-                            >
-                            <span v-else>Start import to QBO</span>
+                            <CloudUpload class="mr-1.5 size-4" />
+                            {{
+                                syncingQbo
+                                    ? 'Starting sync…'
+                                    : selectedView.syncAction
+                            }}
                         </Button>
-
                         <Button
                             v-if="canRetry"
-                            variant="outline"
                             size="sm"
+                            variant="outline"
                             @click="retry"
+                            ><RefreshCw class="mr-1.5 size-4" /> Retry
+                            import</Button
                         >
-                            <RefreshCw class="mr-1.5 size-4" /> Retry
-                        </Button>
+                        <span
+                            v-if="
+                                !quickbooksConnection?.connected &&
+                                selected.status === 'completed'
+                            "
+                            class="text-muted-foreground text-xs"
+                            >Connect QuickBooks to sync this import.</span
+                        >
                     </div>
                 </CardHeader>
 
-                <CardContent class="space-y-6">
-                    <!-- QuickBooks Online Action Banner -->
-                    <div
-                        class="rounded-lg border border-emerald-500/30 bg-emerald-50/60 p-4 dark:bg-emerald-950/20"
-                    >
-                        <div
-                            class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-                        >
-                            <div class="space-y-1">
-                                <div
-                                    class="flex items-center gap-2 font-medium text-emerald-950 dark:text-emerald-100"
-                                >
-                                    <CloudUpload
-                                        class="size-4 text-emerald-600 dark:text-emerald-400"
-                                    />
-                                    <span
-                                        >QuickBooks Online Synchronization</span
-                                    >
-                                    <span
-                                        v-if="quickbooksConnection?.companyName"
-                                        class="text-muted-foreground text-xs font-normal"
-                                    >
-                                        (Company:
-                                        <strong>{{
-                                            quickbooksConnection.companyName
-                                        }}</strong
-                                        >)
-                                    </span>
-                                </div>
-                                <p class="text-muted-foreground text-xs">
-                                    Push all
-                                    {{ selected.successCount }} imported invoice
-                                    records directly to QuickBooks Online via
-                                    SQS Queue.
-                                </p>
-                            </div>
-
-                            <div class="flex items-center gap-2">
-                                <template
-                                    v-if="!quickbooksConnection?.connected"
-                                >
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        class="border-emerald-600 text-emerald-700 hover:bg-emerald-100"
-                                        @click="connectQuickBooks"
-                                    >
-                                        Connect QuickBooks
-                                    </Button>
-                                </template>
-                                <template
-                                    v-else-if="selected.status === 'completed'"
-                                >
-                                    <Button
-                                        size="sm"
-                                        class="bg-emerald-600 text-white shadow-sm hover:bg-emerald-700"
-                                        :disabled="
-                                            syncingQbo ||
-                                            selected.qboSyncStatus === 'syncing'
-                                        "
-                                        @click="syncToQuickBooks"
-                                    >
-                                        <Send class="mr-1.5 size-4" />
-                                        {{
-                                            syncingQbo ||
-                                            selected.qboSyncStatus === 'syncing'
-                                                ? 'Queueing import to QBO…'
-                                                : selected.qboSyncStatus ===
-                                                    'synced'
-                                                  ? 'Re-import to QBO (Queue)'
-                                                  : `Start import to QBO (${selected.successCount} invoices)`
-                                        }}
-                                    </Button>
-                                </template>
-                                <template v-else>
-                                    <span
-                                        class="bg-muted text-muted-foreground rounded px-2.5 py-1 text-xs"
-                                    >
-                                        Excel processing ({{
-                                            selected.percentage
-                                        }}%)…
-                                    </span>
-                                </template>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Progress Bar & Stats -->
-                    <div>
-                        <div
-                            class="text-muted-foreground mb-1 flex items-center justify-between text-xs"
-                        >
-                            <span>Excel File Parsing</span>
-                            <span>{{ selected.percentage }}%</span>
-                        </div>
-                        <div
-                            class="bg-muted h-2.5 overflow-hidden rounded-full"
-                        >
-                            <div
-                                class="bg-primary h-full transition-all"
-                                :style="{ width: `${selected.percentage}%` }"
-                            />
-                        </div>
-                        <div
-                            class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-5"
-                        >
-                            <div>
-                                <span class="text-muted-foreground block"
-                                    >Parsed Rows</span
-                                >{{ selected.successCount }} /
-                                {{ selected.totalRows }}
-                            </div>
-                            <div>
-                                <span class="text-muted-foreground block"
-                                    >Parse Errors</span
-                                >{{ selected.failedCount }}
-                            </div>
-                            <div>
-                                <span class="text-muted-foreground block"
-                                    >QBO Synced</span
-                                >
-                                <span
-                                    :class="
-                                        selected.qboSyncStatus === 'synced'
-                                            ? 'font-medium text-emerald-600 dark:text-emerald-400'
-                                            : selected.qboSyncStatus ===
-                                                'failed'
-                                              ? 'text-destructive font-medium'
-                                              : 'text-emerald-600 dark:text-emerald-400'
-                                    "
-                                >
-                                    {{ selected.qboSyncedCount ?? 0 }} /
-                                    {{
-                                        selected.qboTotalInvoices ||
-                                        selected.successCount ||
-                                        '—'
-                                    }}
-                                </span>
-                            </div>
-                            <div>
-                                <span class="text-muted-foreground block"
-                                    >Total Duration</span
-                                >
-                                <span class="text-foreground font-medium">
-                                    <template v-if="isActive">
-                                        <span
-                                            class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"
-                                        >
-                                            <Loader2
-                                                class="inline size-3 animate-spin"
-                                            />
-                                            {{ formattedLiveDuration }}
-                                        </span>
-                                    </template>
-                                    <template v-else>
-                                        {{
-                                            selected.totalDuration ||
-                                            selected.qboSyncDuration ||
-                                            selected.parseDuration ||
-                                            '—'
-                                        }}
-                                    </template>
-                                </span>
-                            </div>
-                            <div>
-                                <span class="text-muted-foreground block"
-                                    >Live Status</span
-                                >
-                                {{
-                                    subscriptionReady
-                                        ? 'Websocket Live'
-                                        : connectionAvailable
-                                          ? 'Connecting…'
-                                          : 'Active Polling (1.5s)'
-                                }}
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- QuickBooks Online Live Progress & Status Ticker Card -->
+                <CardContent class="space-y-5">
                     <div
                         v-if="
-                            selected.qboSyncStatus === 'syncing' ||
-                            (selected.qboSyncedCount &&
-                                selected.qboSyncedCount > 0) ||
-                            selected.qboCurrentMessage
+                            selectedView.showParseProgress ||
+                            selectedView.showSyncProgress
                         "
-                        class="space-y-3 rounded-lg border border-emerald-500/40 bg-emerald-50/70 p-4 dark:bg-emerald-950/30"
+                        class="bg-muted/30 space-y-3 rounded-md border p-4"
+                        role="status"
+                        aria-live="polite"
                     >
-                        <div
-                            class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between"
-                        >
+                        <div v-if="selectedView.showParseProgress">
                             <div
-                                class="flex items-center gap-2 font-medium text-emerald-900 dark:text-emerald-100"
+                                class="mb-1 flex justify-between gap-3 text-sm"
                             >
-                                <span
-                                    v-if="selected.qboSyncStatus === 'syncing'"
-                                    class="relative flex h-2.5 w-2.5"
-                                >
-                                    <span
-                                        class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"
-                                    ></span>
-                                    <span
-                                        class="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500"
-                                    ></span>
-                                </span>
-                                <CloudUpload
-                                    class="size-4 text-emerald-600 dark:text-emerald-400"
-                                />
-                                <span
-                                    >QuickBooks Online Push:
-                                    <strong
-                                        >{{ selected.qboSyncedCount ?? 0 }} /
-                                        {{
-                                            selected.qboTotalInvoices ||
-                                            selected.successCount ||
-                                            selected.totalRows ||
-                                            0
-                                        }}</strong
-                                    >
-                                    Invoices Synced</span
-                                >
+                                <span>Parsing workbook</span
+                                ><span>{{ selected.percentage }}%</span>
                             </div>
-
-                            <div class="flex items-center gap-3">
-                                <span
-                                    class="flex items-center gap-1 text-xs text-emerald-800 dark:text-emerald-300"
-                                >
-                                    <Clock class="size-3.5" />
-                                    <span v-if="isActive"
-                                        >Time:
-                                        <strong>{{
-                                            formattedLiveDuration
-                                        }}</strong></span
-                                    >
-                                    <span
-                                        v-else-if="
-                                            selected.totalDuration ||
-                                            selected.qboSyncDuration
-                                        "
-                                        >Time:
-                                        <strong>{{
-                                            selected.totalDuration ||
-                                            selected.qboSyncDuration
-                                        }}</strong></span
-                                    >
-                                    <span
-                                        v-if="
-                                            !isActive &&
-                                            selected.parseDuration &&
-                                            selected.qboSyncDuration
-                                        "
-                                        class="text-muted-foreground font-normal"
-                                    >
-                                        (Parse: {{ selected.parseDuration }},
-                                        QBO: {{ selected.qboSyncDuration }})
-                                    </span>
-                                </span>
-                                <span
-                                    class="text-sm font-semibold text-emerald-700 dark:text-emerald-300"
-                                    >{{ qboPercentage }}%</span
-                                >
-                            </div>
-                        </div>
-
-                        <!-- Green QBO Progress Bar -->
-                        <div
-                            class="h-3 overflow-hidden rounded-full bg-emerald-200/60 dark:bg-emerald-900/50"
-                        >
                             <div
-                                class="h-full bg-emerald-600 transition-all duration-300 ease-out"
-                                :style="{ width: `${qboPercentage}%` }"
-                            />
+                                class="bg-muted h-2 overflow-hidden rounded-full"
+                            >
+                                <div
+                                    class="bg-primary h-full transition-all"
+                                    :style="{
+                                        width: `${selected.percentage}%`,
+                                    }"
+                                />
+                            </div>
                         </div>
-
-                        <!-- Live Status Message Ticker -->
-                        <div
-                            v-if="selected.qboCurrentMessage"
-                            class="flex items-center gap-2 rounded border border-emerald-500/20 bg-white/80 p-2.5 text-xs text-emerald-950 shadow-xs dark:bg-black/40 dark:text-emerald-100"
+                        <div v-if="selectedView.showSyncProgress">
+                            <div
+                                class="mb-1 flex justify-between gap-3 text-sm"
+                            >
+                                <span>Syncing invoices to QuickBooks</span
+                                ><span
+                                    >{{ selected.qboSyncedCount ?? 0 }} /
+                                    {{
+                                        selected.qboTotalInvoices ||
+                                        selected.successCount
+                                    }}
+                                    · {{ qboPercentage }}%</span
+                                >
+                            </div>
+                            <div
+                                class="bg-muted h-2 overflow-hidden rounded-full"
+                            >
+                                <div
+                                    class="h-full bg-emerald-600 transition-all"
+                                    :style="{ width: `${qboPercentage}%` }"
+                                />
+                            </div>
+                        </div>
+                        <p
+                            v-if="
+                                selected.qboCurrentMessage &&
+                                selectedView.showSyncProgress
+                            "
+                            class="text-muted-foreground text-xs"
                         >
-                            <Loader2
-                                v-if="selected.qboSyncStatus === 'syncing'"
-                                class="size-4 shrink-0 animate-spin text-emerald-600"
-                            />
-                            <CheckCircle2
-                                v-else-if="selected.qboSyncStatus === 'synced'"
-                                class="size-4 shrink-0 text-emerald-600"
-                            />
-                            <AlertCircle
-                                v-else
-                                class="size-4 shrink-0 text-amber-500"
-                            />
-                            <span class="font-mono text-xs leading-relaxed">{{
-                                selected.qboCurrentMessage
-                            }}</span>
-                        </div>
+                            {{ selected.qboCurrentMessage }}
+                        </p>
+                        <p
+                            class="text-muted-foreground flex items-center gap-1 text-xs"
+                        >
+                            <Loader2 class="size-3 animate-spin" />
+                            {{
+                                subscriptionReady
+                                    ? 'Live updates'
+                                    : connectionAvailable
+                                      ? 'Connecting…'
+                                      : 'Refreshing automatically'
+                            }}
+                            · {{ formattedLiveDuration }}
+                        </p>
                     </div>
 
-                    <p
-                        v-if="selected.errorSummary"
-                        class="border-destructive/30 text-destructive rounded-md border p-3 text-sm"
+                    <div
+                        v-if="selected.errorSummary || selected.qboSyncError"
+                        class="border-destructive/30 bg-destructive/5 text-destructive space-y-1 rounded-md border p-3 text-sm"
+                        role="alert"
                     >
-                        {{ selected.errorSummary }}
-                    </p>
-
-                    <p
-                        v-if="selected.qboSyncError"
-                        class="border-destructive/30 bg-destructive/5 text-destructive rounded-md border p-3 text-sm"
+                        <p v-if="selected.errorSummary">
+                            {{ selected.errorSummary }}
+                        </p>
+                        <p v-if="selected.qboSyncError">
+                            QuickBooks: {{ selected.qboSyncError }}
+                        </p>
+                    </div>
+                    <div
+                        v-if="detailError"
+                        class="border-destructive/30 bg-destructive/5 text-destructive flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm"
+                        role="alert"
                     >
-                        <strong>QuickBooks Sync Notice:</strong>
-                        {{ selected.qboSyncError }}
-                    </p>
+                        <span
+                            >Could not load this import's records. Try
+                            again.</span
+                        >
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            @click="loadImport()"
+                            >Reload</Button
+                        >
+                    </div>
 
-                    <!-- Imported Records Table -->
-                    <div v-if="records.length">
-                        <div class="mb-3 flex items-center justify-between">
-                            <h2 class="font-medium">Imported records</h2>
-                            <span
-                                v-if="recordsMeta"
-                                class="text-muted-foreground text-xs"
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2 border-b"
+                    >
+                        <div
+                            class="flex gap-1"
+                            role="tablist"
+                            aria-label="Import details"
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                class="border-b-2 px-3 py-2 text-sm"
+                                :class="
+                                    activeDetailView === 'records'
+                                        ? 'border-primary font-medium'
+                                        : 'text-muted-foreground border-transparent'
+                                "
+                                :aria-selected="activeDetailView === 'records'"
+                                @click="activeDetailView = 'records'"
                             >
-                                Showing page {{ recordsMeta.current_page }} of
-                                {{ recordsMeta.last_page }}
-                            </span>
+                                Records
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                class="border-b-2 px-3 py-2 text-sm"
+                                :class="
+                                    activeDetailView === 'errors'
+                                        ? 'border-primary font-medium'
+                                        : 'text-muted-foreground border-transparent'
+                                "
+                                :aria-selected="activeDetailView === 'errors'"
+                                @click="activeDetailView = 'errors'"
+                            >
+                                Row errors ({{ selected.failedCount }})
+                            </button>
                         </div>
-                        <div class="overflow-x-auto rounded-md border">
+                        <span
+                            v-if="activeDetailView === 'records' && recordsMeta"
+                            class="text-muted-foreground pb-2 text-xs"
+                            >Page {{ recordsMeta.current_page }} of
+                            {{ recordsMeta.last_page }}</span
+                        >
+                    </div>
+
+                    <div
+                        v-if="activeDetailView === 'records'"
+                        role="tabpanel"
+                        class="space-y-3"
+                    >
+                        <p
+                            v-if="detailLoading && records.length === 0"
+                            class="text-muted-foreground py-8 text-center text-sm"
+                        >
+                            Loading records…
+                        </p>
+                        <p
+                            v-else-if="records.length === 0"
+                            class="text-muted-foreground py-8 text-center text-sm"
+                        >
+                            {{
+                                selected.status === 'pending' ||
+                                selected.status === 'processing'
+                                    ? 'Records will appear when parsing finishes.'
+                                    : 'No imported records in this workbook.'
+                            }}
+                        </p>
+                        <div v-else class="overflow-x-auto rounded-md border">
                             <table
-                                class="w-full min-w-[52rem] text-left text-sm"
+                                class="w-full min-w-[47rem] text-left text-sm"
                             >
                                 <thead class="bg-muted text-muted-foreground">
                                     <tr>
@@ -948,9 +886,7 @@ onBeforeUnmount(() => {
                                         <th class="p-3">Date</th>
                                         <th class="p-3">Line item</th>
                                         <th class="p-3 text-right">Amount</th>
-                                        <th class="p-3 text-center">
-                                            QBO Sync
-                                        </th>
+                                        <th class="p-3">QuickBooks</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -968,7 +904,7 @@ onBeforeUnmount(() => {
                                         <td class="p-3">
                                             {{ record.customer }}
                                         </td>
-                                        <td class="p-3">
+                                        <td class="p-3 whitespace-nowrap">
                                             {{ record.txnDate }}
                                         </td>
                                         <td class="p-3">
@@ -977,25 +913,22 @@ onBeforeUnmount(() => {
                                         <td class="p-3 text-right font-mono">
                                             {{ record.lineAmount ?? '—' }}
                                         </td>
-                                        <td class="p-3 text-center">
+                                        <td class="p-3">
                                             <span
                                                 v-if="record.qboInvoiceId"
-                                                class="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
-                                            >
-                                                <CheckCircle2 class="size-3" />
-                                                #{{ record.qboInvoiceId }}
-                                            </span>
-                                            <span
+                                                class="text-emerald-700 dark:text-emerald-300"
+                                                >Synced #{{
+                                                    record.qboInvoiceId
+                                                }}</span
+                                            ><span
                                                 v-else-if="record.qboSyncError"
-                                                class="text-destructive text-xs"
+                                                class="text-destructive"
                                                 :title="record.qboSyncError"
-                                            >
-                                                Failed
-                                            </span>
-                                            <span
+                                                >Failed</span
+                                            ><span
                                                 v-else
-                                                class="text-muted-foreground text-xs"
-                                                >—</span
+                                                class="text-muted-foreground"
+                                                >Not synced</span
                                             >
                                         </td>
                                     </tr>
@@ -1003,13 +936,16 @@ onBeforeUnmount(() => {
                             </table>
                         </div>
                         <div
-                            class="mt-3 flex gap-2"
                             v-if="recordsMeta && recordsMeta.last_page > 1"
+                            class="flex gap-2"
                         >
                             <Button
                                 variant="outline"
                                 size="sm"
-                                :disabled="recordsMeta.current_page <= 1"
+                                :disabled="
+                                    detailLoading ||
+                                    recordsMeta.current_page <= 1
+                                "
                                 @click="
                                     loadImport(
                                         selected.id,
@@ -1018,13 +954,13 @@ onBeforeUnmount(() => {
                                     )
                                 "
                                 >Previous</Button
-                            >
-                            <Button
+                            ><Button
                                 variant="outline"
                                 size="sm"
                                 :disabled="
+                                    detailLoading ||
                                     recordsMeta.current_page >=
-                                    recordsMeta.last_page
+                                        recordsMeta.last_page
                                 "
                                 @click="
                                     loadImport(
@@ -1038,13 +974,23 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
 
-                    <!-- Row Errors -->
-                    <div v-if="errors.length">
-                        <h2 class="mb-3 font-medium">Row errors</h2>
+                    <div v-else role="tabpanel" class="space-y-3">
+                        <p
+                            v-if="detailLoading && errors.length === 0"
+                            class="text-muted-foreground py-8 text-center text-sm"
+                        >
+                            Loading row errors…
+                        </p>
+                        <p
+                            v-else-if="errors.length === 0"
+                            class="text-muted-foreground py-8 text-center text-sm"
+                        >
+                            No row errors for this import.
+                        </p>
                         <div
                             v-for="error in errors"
                             :key="error.rowNumber"
-                            class="mb-2 rounded-md border p-3 text-sm"
+                            class="rounded-md border p-3 text-sm"
                         >
                             <strong>Row {{ error.rowNumber }}</strong>
                             <ul class="text-destructive mt-1 list-disc pl-5">
@@ -1057,40 +1003,69 @@ onBeforeUnmount(() => {
                             </ul>
                         </div>
                         <div
-                            class="flex gap-2"
                             v-if="errorsMeta && errorsMeta.last_page > 1"
+                            class="flex gap-2"
                         >
                             <Button
                                 variant="outline"
                                 size="sm"
-                                :disabled="errorsMeta.current_page <= 1"
+                                :disabled="
+                                    detailLoading ||
+                                    errorsMeta.current_page <= 1
+                                "
                                 @click="
                                     loadImport(
                                         selected.id,
                                         errorsMeta!.current_page - 1,
+                                        recordsMeta?.current_page ?? 1,
                                     )
                                 "
                                 >Previous</Button
-                            >
-                            <Button
+                            ><Button
                                 variant="outline"
                                 size="sm"
                                 :disabled="
+                                    detailLoading ||
                                     errorsMeta.current_page >=
-                                    errorsMeta.last_page
+                                        errorsMeta.last_page
                                 "
                                 @click="
                                     loadImport(
                                         selected.id,
                                         errorsMeta!.current_page + 1,
+                                        recordsMeta?.current_page ?? 1,
                                     )
                                 "
                                 >Next</Button
                             >
                         </div>
                     </div>
+
+                    <p
+                        v-if="
+                            selected.parseDuration ||
+                            selected.qboSyncDuration ||
+                            selected.totalDuration
+                        "
+                        class="text-muted-foreground border-t pt-3 text-xs"
+                    >
+                        Duration:
+                        <span v-if="selected.parseDuration"
+                            >parse {{ selected.parseDuration }}</span
+                        ><span v-if="selected.qboSyncDuration">
+                            · QuickBooks {{ selected.qboSyncDuration }}</span
+                        ><span v-if="selected.totalDuration">
+                            · total {{ selected.totalDuration }}</span
+                        >
+                    </p>
                 </CardContent>
             </Card>
+            <Card v-else class="min-w-0"
+                ><CardContent
+                    class="text-muted-foreground py-16 text-center text-sm"
+                    >Select an import to review its records.</CardContent
+                ></Card
+            >
         </div>
     </div>
 </template>
