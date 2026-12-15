@@ -48,6 +48,9 @@ export default defineConfig({
         }),
     ]),
     server: {
+        hmr: process.env.FORWARD_VITE_PORT
+            ? { clientPort: Number(process.env.FORWARD_VITE_PORT) }
+            : undefined,
         watch: {
             ignored: [
                 '**/.agents/**',
