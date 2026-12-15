@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getImportView } from '../../resources/js/pages/imports/importView.ts';
+import {
+    getImportView,
+    validPage,
+} from '../../resources/js/pages/imports/importView.ts';
 
 const base = {
     status: 'completed',
@@ -19,7 +22,7 @@ void test('completed import distinguishes spreadsheet rows from QuickBooks invoi
     assert.equal(view.outcome, 'Completed');
     assert.equal(view.parseSummary, '24 of 24 rows parsed');
     assert.equal(view.syncSummary, '23 of 23 invoices synced');
-    assert.equal(view.syncAction, null);
+    assert.equal(view.syncAction, 'Sync remaining invoices');
     assert.equal(view.showParseProgress, false);
     assert.equal(view.showSyncProgress, false);
 });
@@ -60,4 +63,9 @@ void test('running spreadsheet import shows only parse progress', () => {
     assert.equal(view.showParseProgress, true);
     assert.equal(view.showSyncProgress, false);
     assert.equal(view.syncAction, null);
+});
+
+void test('a stale pagination page returns to the last available page', () => {
+    assert.equal(validPage(3, 1), 1);
+    assert.equal(validPage(2, 3), 2);
 });

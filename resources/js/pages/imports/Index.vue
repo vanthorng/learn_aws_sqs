@@ -12,7 +12,7 @@ import {
     Upload,
 } from '@lucide/vue';
 import { echo } from '@/echo';
-import { getImportView } from './importView';
+import { getImportView, validPage } from './importView';
 import Button from '@/components/ui/button/Button.vue';
 import Card from '@/components/ui/card/Card.vue';
 import CardContent from '@/components/ui/card/CardContent.vue';
@@ -239,6 +239,18 @@ async function loadImport(
         if (!response.ok) throw new Error('Unable to load import details');
         const data = await response.json();
         if (request !== detailRequest || id !== selectedId.value) return;
+        const validErrorPage = validPage(
+            data.errors.current_page,
+            data.errors.last_page,
+        );
+        const validRecordPage = validPage(
+            data.records.current_page,
+            data.records.last_page,
+        );
+        if (validErrorPage !== errorPage || validRecordPage !== recordPage) {
+            void loadImport(id, validErrorPage, validRecordPage);
+            return;
+        }
         mergeImport(data.import);
         errors.value = data.errors.data;
         errorsMeta.value = data.errors;

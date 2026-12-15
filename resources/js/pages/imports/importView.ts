@@ -52,12 +52,13 @@ export function getImportView(
         canManage &&
         connected &&
         importItem.status === 'completed' &&
-        !syncing &&
-        importItem.qboSyncStatus !== 'synced'
+        !syncing
     ) {
         syncAction = syncProblem
             ? 'Retry QuickBooks sync'
-            : 'Sync to QuickBooks';
+            : importItem.qboSyncStatus === 'synced'
+              ? 'Sync remaining invoices'
+              : 'Sync to QuickBooks';
     }
 
     return {
@@ -68,4 +69,8 @@ export function getImportView(
         showParseProgress: parsing,
         showSyncProgress: syncing,
     };
+}
+
+export function validPage(currentPage: number, lastPage: number): number {
+    return Math.max(1, Math.min(currentPage, lastPage));
 }
