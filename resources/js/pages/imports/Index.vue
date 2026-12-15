@@ -491,18 +491,15 @@ onBeforeUnmount(() => {
         </header>
 
         <Card v-if="canManageImports">
-            <CardContent
-                class="flex flex-col gap-4 py-5 lg:flex-row lg:items-end"
-            >
-                <div class="min-w-0 flex-1 space-y-2">
-                    <label
-                        for="invoice-workbook"
-                        class="block text-sm font-medium"
-                        >New import</label
-                    >
+            <CardContent class="space-y-2 py-5">
+                <label for="invoice-workbook" class="block text-sm font-medium"
+                    >New import</label
+                >
+                <div class="flex flex-col gap-2 md:flex-row md:items-center">
                     <Input
                         id="invoice-workbook"
                         :key="fileInputKey"
+                        class="w-full md:max-w-xl"
                         type="file"
                         accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                         @change="
@@ -511,34 +508,35 @@ onBeforeUnmount(() => {
                                     .files?.[0] ?? null
                         "
                     />
-                    <p class="text-muted-foreground text-xs">
-                        Choose a QuickBooks Excel workbook (.xlsx).
-                    </p>
-                    <p
-                        v-if="page.props.errors?.file"
-                        class="text-destructive text-xs"
-                        role="alert"
-                    >
-                        {{ page.props.errors.file }}
-                    </p>
+                    <div class="flex flex-wrap gap-2">
+                        <Button
+                            variant="outline"
+                            :disabled="!file || uploading"
+                            @click="upload(false)"
+                        >
+                            <Upload class="mr-1.5 size-4" />
+                            {{ uploading ? 'Uploading…' : 'Import workbook' }}
+                        </Button>
+                        <Button
+                            v-if="quickbooksConnection?.connected"
+                            :disabled="!file || uploading"
+                            @click="upload(true)"
+                        >
+                            <CloudUpload class="mr-1.5 size-4" /> Import and
+                            sync
+                        </Button>
+                    </div>
                 </div>
-                <div class="flex flex-wrap gap-2">
-                    <Button
-                        variant="outline"
-                        :disabled="!file || uploading"
-                        @click="upload(false)"
-                    >
-                        <Upload class="mr-1.5 size-4" />
-                        {{ uploading ? 'Uploading…' : 'Import workbook' }}
-                    </Button>
-                    <Button
-                        v-if="quickbooksConnection?.connected"
-                        :disabled="!file || uploading"
-                        @click="upload(true)"
-                    >
-                        <CloudUpload class="mr-1.5 size-4" /> Import and sync
-                    </Button>
-                </div>
+                <p class="text-muted-foreground text-xs">
+                    Choose a QuickBooks Excel workbook (.xlsx).
+                </p>
+                <p
+                    v-if="page.props.errors?.file"
+                    class="text-destructive text-xs"
+                    role="alert"
+                >
+                    {{ page.props.errors.file }}
+                </p>
             </CardContent>
         </Card>
 
