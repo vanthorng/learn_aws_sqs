@@ -25,6 +25,8 @@ class QuickBooksSyncController extends Controller
             ]);
         }
 
+        abort_unless($invoiceImport->qbo_realm_id !== null && $invoiceImport->qbo_realm_id === $current_team->quickbooksConnection->realm_id, 404);
+
         abort_unless(
             $invoiceImport->status === InvoiceImportStatus::Completed,
             400,

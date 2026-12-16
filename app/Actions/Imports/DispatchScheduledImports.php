@@ -27,6 +27,7 @@ class DispatchScheduledImports
             return $dueSchedules->map(function (ScheduledImport $schedule): InvoiceImport {
                 $import = InvoiceImport::create([
                     'team_id' => $schedule->team_id,
+                    'qbo_realm_id' => $schedule->team->quickbooksConnection?->realm_id,
                     'uploaded_by' => $schedule->created_by,
                     'status' => InvoiceImportStatus::Pending,
                     'storage_disk' => $schedule->storage_disk,

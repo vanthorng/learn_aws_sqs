@@ -105,6 +105,7 @@ test('team owner can dispatch quickbooks sync for completed import', function ()
     [$team, $connection] = makeTeamWithQbo($user);
 
     $import = InvoiceImport::create([
+        'qbo_realm_id' => '1234567890',
         'team_id' => $team->id,
         'uploaded_by' => $user->id,
         'status' => InvoiceImportStatus::Completed,
@@ -126,6 +127,7 @@ test('sync job executes and creates invoices in QuickBooks', function () {
     [$team, $connection] = makeTeamWithQbo($user);
 
     $import = InvoiceImport::create([
+        'qbo_realm_id' => '1234567890',
         'team_id' => $team->id,
         'uploaded_by' => $user->id,
         'status' => InvoiceImportStatus::Completed,

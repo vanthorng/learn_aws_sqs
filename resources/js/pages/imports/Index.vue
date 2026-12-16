@@ -5,9 +5,11 @@ import {
     AlertCircle,
     CheckCircle2,
     CloudUpload,
+    Download,
     FileSpreadsheet,
     Loader2,
     RefreshCw,
+    Trash2,
     Unlink,
     Upload,
 } from '@lucide/vue';
@@ -161,6 +163,13 @@ const canRetry = computed(
         (selected.value?.status === 'failed' ||
             (selected.value?.status === 'completed' &&
                 selected.value.failedCount > 0)),
+);
+const canDelete = computed(
+    () =>
+        props.canManageImports &&
+        (selected.value?.status === 'completed' ||
+            selected.value?.status === 'failed') &&
+        selected.value?.qboSyncStatus !== 'syncing',
 );
 const qboPercentage = computed(() => {
     if (selected.value?.qboSyncStatus === 'synced') return 100;
@@ -351,6 +360,19 @@ function retry(): void {
     );
 }
 
+function deleteImport(): void {
+    if (!selected.value || !canDelete.value) return;
+    if (
+        !confirm(
+            `Delete ${selected.value.filename} and its import records? This cannot be undone.`,
+        )
+    )
+        return;
+    router.delete(`${baseUrl.value}/${selected.value.id}`, {
+        preserveScroll: true,
+    });
+}
+
 function connectQuickBooks(): void {
     window.location.href = `${qboUrl.value}/connect`;
 }
@@ -529,6 +551,13 @@ onBeforeUnmount(() => {
                 </div>
                 <p class="text-muted-foreground text-xs">
                     Choose a QuickBooks Excel workbook (.xlsx).
+                    <a
+                        href="/samples/invoice-import-template.xlsx"
+                        download="invoice-import-template.xlsx"
+                        class="text-primary ml-1 inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline"
+                    >
+                        <Download class="size-3" /> Download sample file
+                    </a>
                 </p>
                 <p
                     v-if="page.props.errors?.file"
@@ -700,6 +729,14 @@ onBeforeUnmount(() => {
                             variant="outline"
                             @click="retry"
                             ><RefreshCw class="mr-1.5 size-4" /> Retry
+                            import</Button
+                        >
+                        <Button
+                            v-if="canDelete"
+                            size="sm"
+                            variant="destructive"
+                            @click="deleteImport"
+                            ><Trash2 class="mr-1.5 size-4" /> Delete
                             import</Button
                         >
                         <span

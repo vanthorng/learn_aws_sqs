@@ -77,7 +77,7 @@ class ProcessInvoiceImport implements ShouldQueue
             $this->safeBroadcast($import, 'completed');
             $notifyImportOutcome->handle($import, 'import_completed');
 
-            if ($import->auto_sync_qbo && $import->team->quickbooksConnection) {
+            if ($import->auto_sync_qbo && $import->qbo_realm_id !== null && $import->qbo_realm_id === $import->team->quickbooksConnection?->realm_id) {
                 SyncImportToQuickBooks::dispatch($import->id)
                     ->onConnection(config('imports.queue_connection'))
                     ->onQueue(config('imports.queue'));

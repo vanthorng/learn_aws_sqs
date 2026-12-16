@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
  * @property int $uploaded_by
  * @property InvoiceImportStatus $status
  * @property string $storage_disk
+ * @property string|null $qbo_realm_id
  * @property string $storage_path
  * @property string $original_filename
  * @property string $file_hash

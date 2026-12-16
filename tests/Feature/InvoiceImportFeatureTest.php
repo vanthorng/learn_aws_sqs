@@ -6,6 +6,7 @@ use App\Enums\InvoiceImportStatus;
 use App\Enums\TeamRole;
 use App\Jobs\ProcessInvoiceImport;
 use App\Models\InvoiceImport;
+use App\Models\QuickbooksConnection;
 use App\Models\ScheduledImport;
 use App\Models\Team;
 use App\Models\TeamApiToken;
@@ -58,6 +59,63 @@ test('team members can view their team import workspace', function () {
     makeInvoiceImport($team, $user);
 
     $this->actingAs($user)->get(route('imports.index', $team))->assertOk();
+});
+
+test('recent imports follow the connected QuickBooks company', function () {
+    $user = User::factory()->create();
+    $team = importTestTeam($user);
+    $legacy = makeInvoiceImport($team, $user);
+    $first = makeInvoiceImport($team, $user);
+    $first->update(['qbo_realm_id' => 'company-one']);
+    $second = makeInvoiceImport($team, $user);
+    $second->update(['qbo_realm_id' => 'company-two']);
+
+    $connection = QuickbooksConnection::create([
+        'team_id' => $team->id,
+        'realm_id' => 'company-one',
+        'access_token' => 'test',
+        'refresh_token' => 'test',
+        'access_token_expires_at' => now()->addHour(),
+        'refresh_token_expires_at' => now()->addDay(),
+    ]);
+
+    $this->actingAs($user)->get(route('imports.index', $team))
+        ->assertInertia(fn ($page) => $page->has('imports', 1)->where('imports.0.id', $first->id));
+    $this->get(route('imports.show', [$team, $second]))->assertNotFound();
+    $this->get(route('imports.show', [$team, $legacy]))->assertNotFound();
+
+    $connection->update(['realm_id' => 'company-two']);
+    $this->get(route('imports.index', $team))
+        ->assertInertia(fn ($page) => $page->has('imports', 1)->where('imports.0.id', $second->id));
+    $connection->update(['realm_id' => 'company-one']);
+    $this->get(route('imports.index', $team))
+        ->assertInertia(fn ($page) => $page->has('imports', 1)->where('imports.0.id', $first->id));
+});
+
+test('owners can delete finished imports and their workbook', function () {
+    Storage::fake('local');
+    $user = User::factory()->create();
+    $team = importTestTeam($user);
+    $import = makeInvoiceImport($team, $user, InvoiceImportStatus::Completed);
+    Storage::disk('local')->put($import->storage_path, 'test');
+
+    $this->actingAs($user)->delete(route('imports.destroy', [$team, $import]))
+        ->assertRedirect(route('imports.index', $team));
+
+    expect($import->fresh())->toBeNull();
+    Storage::disk('local')->assertMissing($import->storage_path);
+});
+
+test('members cannot delete imports and active imports cannot be deleted', function () {
+    $user = User::factory()->create();
+    $team = importTestTeam($user, TeamRole::Member);
+    $import = makeInvoiceImport($team, $user, InvoiceImportStatus::Completed);
+
+    $this->actingAs($user)->delete(route('imports.destroy', [$team, $import]))->assertForbidden();
+    $team->members()->updateExistingPivot($user->id, ['role' => TeamRole::Owner->value]);
+    $import->update(['status' => InvoiceImportStatus::Processing]);
+    $this->delete(route('imports.destroy', [$team, $import]))->assertStatus(422);
+    expect($import->fresh())->not->toBeNull();
 });
 
 test('members cannot upload invoice imports', function () {

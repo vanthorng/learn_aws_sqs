@@ -30,7 +30,7 @@ class InvoiceImportController extends Controller
 
     public function show(Team $team, InvoiceImport $invoiceImport): JsonResponse
     {
-        abort_unless($invoiceImport->team_id === $team->id, 404);
+        abort_unless($invoiceImport->team_id === $team->id && $invoiceImport->qbo_realm_id === $team->quickbooksConnection?->realm_id, 404);
 
         return response()->json(['data' => $this->summary($invoiceImport)]);
     }

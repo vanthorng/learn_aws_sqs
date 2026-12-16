@@ -11,7 +11,9 @@ Broadcast::channel('App.Models.User.{id}', function ($user, $id) {
 Broadcast::channel('import.{importId}', function ($user, string $importId) {
     $import = InvoiceImport::find($importId);
 
-    return $import !== null && $user->belongsToTeam($import->team);
+    return $import !== null
+        && $user->belongsToTeam($import->team)
+        && $import->qbo_realm_id === $import->team->quickbooksConnection?->realm_id;
 });
 
 Broadcast::channel('qbo-operation.{operationId}', function ($user, string $operationId) {

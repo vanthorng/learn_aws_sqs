@@ -29,6 +29,7 @@ class CreateInvoiceImport
         $import = DB::transaction(function () use ($team, $uploader, $file, $autoSyncQuickBooks, $diskName, $fileHash, $path): InvoiceImport {
             return InvoiceImport::create([
                 'team_id' => $team->id,
+                'qbo_realm_id' => $team->quickbooksConnection?->realm_id,
                 'uploaded_by' => $uploader->id,
                 'status' => InvoiceImportStatus::Pending,
                 'storage_disk' => $diskName,

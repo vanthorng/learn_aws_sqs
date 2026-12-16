@@ -8,6 +8,7 @@ use App\Enums\TeamPermission;
 use App\Http\Requests\StoreInvoiceImportRequest;
 use App\Jobs\ProcessInvoiceImport;
 use App\Models\InvoiceImport;
+use App\Models\ScheduledImport;
 use App\Models\Team;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -23,7 +24,9 @@ class InvoiceImportController extends Controller
         $this->ensureTeamMember($request, $current_team);
 
         return Inertia::render('imports/Index', [
-            'imports' => InvoiceImport::query()->where('team_id', $current_team->id)->latest()->limit(30)->get()->map(fn (InvoiceImport $import) => $this->summary($import)),
+            'imports' => InvoiceImport::query()->where('team_id', $current_team->id)
+                ->where('qbo_realm_id', $current_team->quickbooksConnection?->realm_id)
+                ->latest()->limit(30)->get()->map(fn (InvoiceImport $import) => $this->summary($import)),
             'canManageImports' => $request->user()->hasTeamPermission($current_team, TeamPermission::ImportInvoices),
             'quickbooksConnection' => $current_team->quickbooksConnection ? [
                 'connected' => true,
@@ -101,6 +104,24 @@ class InvoiceImportController extends Controller
         return to_route('imports.index', $current_team)->with('toast', ['type' => 'success', 'message' => 'Invoice import queued for retry.']);
     }
 
+    public function destroy(Request $request, Team $current_team, InvoiceImport $invoiceImport): RedirectResponse
+    {
+        $this->ensureCanManage($request, $current_team);
+        $this->ensureBelongsToTeam($request, $current_team, $invoiceImport);
+        abort_unless($invoiceImport->status->isTerminal() && $invoiceImport->qbo_sync_status !== 'syncing', 422, 'Wait for the import to finish before deleting it.');
+
+        $disk = $invoiceImport->storage_disk;
+        $path = $invoiceImport->storage_path;
+        $invoiceImport->delete();
+
+        if (! InvoiceImport::query()->where('storage_disk', $disk)->where('storage_path', $path)->exists()
+            && ! ScheduledImport::query()->where('storage_disk', $disk)->where('storage_path', $path)->exists()) {
+            Storage::disk($disk)->delete($path);
+        }
+
+        return to_route('imports.index', $current_team)->with('toast', ['type' => 'success', 'message' => 'Invoice import deleted.']);
+    }
+
     private function dispatch(InvoiceImport $import): void
     {
         ProcessInvoiceImport::dispatch($import->id)
@@ -122,7 +143,7 @@ class InvoiceImportController extends Controller
     private function ensureBelongsToTeam(Request $request, Team $team, InvoiceImport $import): void
     {
         $this->ensureTeamMember($request, $team);
-        abort_unless($import->team_id === $team->id, 404);
+        abort_unless($import->team_id === $team->id && $import->qbo_realm_id === $team->quickbooksConnection?->realm_id, 404);
     }
 
     /** @return array<string, bool|int|string|null> */
