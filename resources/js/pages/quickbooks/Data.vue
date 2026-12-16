@@ -95,6 +95,12 @@ const hasActiveOperations = computed(() =>
             operation.status === 'queued' || operation.status === 'processing',
     ),
 );
+const activeOperations = computed(() =>
+    props.operations.filter(
+        (operation) =>
+            operation.status === 'queued' || operation.status === 'processing',
+    ),
+);
 
 function toggleStatus(status: string): void {
     statuses.value = statuses.value.includes(status)
@@ -102,8 +108,20 @@ function toggleStatus(status: string): void {
         : [...statuses.value, status];
 }
 
+function resetFilters(): void {
+    fromDate.value = new Date(Date.now() - 29 * 86400000)
+        .toISOString()
+        .slice(0, 10);
+    toDate.value = new Date().toISOString().slice(0, 10);
+    statuses.value = ['open', 'paid', 'voided'];
+    customer.value = '';
+    docNumber.value = '';
+    void searchInvoices(1);
+}
+
 async function searchInvoices(pageNumber = 1): Promise<void> {
     if (!props.connected || !statuses.value.length) return;
+    selectedIds.value = [];
     loadingInvoices.value = true;
     browseError.value = '';
     const query = new URLSearchParams({
@@ -130,14 +148,6 @@ async function searchInvoices(pageNumber = 1): Promise<void> {
         };
         invoices.value = result.data;
         browseMeta.value = result.meta;
-        const visibleIds = new Set(
-            result.data
-                .filter((invoice) => invoice.canDelete)
-                .map((invoice) => invoice.qboInvoiceId),
-        );
-        selectedIds.value = selectedIds.value.filter((id) =>
-            visibleIds.has(id),
-        );
     } catch (error) {
         browseError.value =
             error instanceof Error
@@ -268,12 +278,9 @@ onBeforeUnmount(() => {
                 <p class="text-sm font-medium text-emerald-600">
                     QuickBooks Online
                 </p>
-                <h1 class="mt-1 text-2xl font-semibold">
-                    Export and manage QBO invoices
-                </h1>
+                <h1 class="mt-1 text-2xl font-semibold">QBO invoices</h1>
                 <p class="text-muted-foreground mt-1 text-sm">
-                    Browse live invoice data from the connected QuickBooks
-                    company, export it, void it, or permanently delete it.
+                    Connected QuickBooks company · Live invoice data
                 </p>
             </div>
             <Button variant="outline" as-child
@@ -293,61 +300,60 @@ onBeforeUnmount(() => {
 
         <template v-else>
             <Card>
-                <CardHeader
-                    ><CardTitle
-                        >Search and export QBO invoices</CardTitle
-                    ></CardHeader
-                >
-                <CardContent class="grid gap-4 lg:grid-cols-6 lg:items-end">
-                    <label class="grid gap-2 text-sm font-medium"
-                        >From<Input v-model="fromDate" type="date"
-                    /></label>
-                    <label class="grid gap-2 text-sm font-medium"
-                        >To<Input v-model="toDate" type="date"
-                    /></label>
-                    <label class="grid gap-2 text-sm font-medium"
-                        >Customer<Input
-                            v-model="customer"
-                            placeholder="Any customer"
-                    /></label>
-                    <label class="grid gap-2 text-sm font-medium"
-                        >Invoice number<Input
-                            v-model="docNumber"
-                            placeholder="Any number"
-                    /></label>
-                    <div class="grid gap-2">
-                        <span class="text-sm font-medium">Status</span>
-                        <div class="flex flex-wrap gap-2 text-sm">
-                            <label
-                                v-for="status in ['open', 'paid', 'voided']"
-                                :key="status"
-                                class="flex items-center gap-1 capitalize"
-                                ><input
-                                    type="checkbox"
-                                    :checked="statuses.includes(status)"
-                                    @change="toggleStatus(status)"
-                                />
-                                {{ status }}</label
-                            >
+                <CardHeader><CardTitle>Find invoices</CardTitle></CardHeader>
+                <CardContent class="space-y-5">
+                    <div
+                        class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5 xl:items-end"
+                    >
+                        <label class="grid gap-2 text-sm font-medium"
+                            >From<Input v-model="fromDate" type="date"
+                        /></label>
+                        <label class="grid gap-2 text-sm font-medium"
+                            >To<Input v-model="toDate" type="date"
+                        /></label>
+                        <label class="grid gap-2 text-sm font-medium"
+                            >Customer<Input
+                                v-model="customer"
+                                placeholder="Any customer"
+                        /></label>
+                        <label class="grid gap-2 text-sm font-medium"
+                            >Invoice number<Input
+                                v-model="docNumber"
+                                placeholder="Any number"
+                        /></label>
+                        <div class="grid gap-2">
+                            <span class="text-sm font-medium">Status</span>
+                            <div class="flex flex-wrap gap-2 text-sm">
+                                <label
+                                    v-for="status in ['open', 'paid', 'voided']"
+                                    :key="status"
+                                    class="flex items-center gap-1 capitalize"
+                                    ><input
+                                        type="checkbox"
+                                        :checked="statuses.includes(status)"
+                                        @change="toggleStatus(status)"
+                                    />
+                                    {{ status }}</label
+                                >
+                            </div>
                         </div>
                     </div>
-                    <div class="flex flex-wrap gap-2">
+                    <div
+                        class="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                        <div class="flex flex-wrap gap-2">
+                            <Button
+                                :disabled="loadingInvoices || !statuses.length"
+                                @click="searchInvoices()"
+                                ><Search class="size-4" /> Search</Button
+                            ><Button
+                                variant="outline"
+                                :disabled="loadingInvoices"
+                                @click="resetFilters"
+                                >Reset</Button
+                            >
+                        </div>
                         <Button
-                            :disabled="loadingInvoices || !statuses.length"
-                            @click="searchInvoices()"
-                            ><Search class="size-4" /> Search</Button
-                        ><Button
-                            variant="outline"
-                            size="icon"
-                            :disabled="loadingInvoices"
-                            title="Refresh live QBO results"
-                            @click="searchInvoices(browseMeta.current_page)"
-                            ><RefreshCw
-                                :class="[
-                                    'size-4',
-                                    { 'animate-spin': loadingInvoices },
-                                ]" /></Button
-                        ><Button
                             variant="secondary"
                             :disabled="exporting || !statuses.length"
                             @click="exportInvoices"
@@ -361,36 +367,82 @@ onBeforeUnmount(() => {
             </Card>
 
             <Card>
-                <CardHeader
-                    class="flex-row items-center justify-between gap-4 space-y-0"
-                    ><div>
-                        <CardTitle>Live QBO invoice browser</CardTitle>
-                        <p
-                            class="text-muted-foreground mt-1 text-sm font-normal"
-                        >
-                            {{ browseMeta.total }} matching invoices · 100
-                            records per page
-                        </p>
-                    </div>
-                    <div class="flex flex-wrap gap-2">
+                <CardHeader class="space-y-0">
+                    <div
+                        class="flex flex-wrap items-start justify-between gap-3"
+                    >
+                        <div>
+                            <CardTitle>Invoices</CardTitle>
+                            <p
+                                class="text-muted-foreground mt-1 text-sm font-normal"
+                            >
+                                {{ browseMeta.total }} matching invoices ·
+                                {{ browseMeta.per_page }} per page
+                            </p>
+                        </div>
                         <Button
                             variant="outline"
                             size="sm"
-                            :disabled="!selectedIds.length"
+                            :disabled="loadingInvoices"
+                            @click="searchInvoices(browseMeta.current_page)"
+                        >
+                            <RefreshCw
+                                :class="[
+                                    'size-4',
+                                    { 'animate-spin': loadingInvoices },
+                                ]"
+                            />
+                            Refresh
+                        </Button>
+                    </div>
+                    <div
+                        v-if="activeOperations.length"
+                        class="bg-muted/40 mt-4 rounded-md border px-3 py-2 text-sm"
+                        role="status"
+                        aria-live="polite"
+                    >
+                        <p
+                            v-for="operation in activeOperations"
+                            :key="operation.id"
+                            class="flex flex-wrap items-center gap-2"
+                        >
+                            <Loader2 class="size-4 animate-spin" />
+                            <span class="font-medium capitalize"
+                                >{{ operation.type }} ·
+                                {{ operation.status }}</span
+                            >
+                            <span class="text-muted-foreground"
+                                >{{ operation.processedCount }}/{{
+                                    operation.totalCount
+                                }}
+                                processed · {{ operation.percentage }}%</span
+                            >
+                        </p>
+                    </div>
+                </CardHeader>
+                <CardContent class="p-0">
+                    <div
+                        v-if="selectedIds.length"
+                        class="bg-muted/30 flex flex-wrap items-center gap-2 border-y px-4 py-3"
+                        role="toolbar"
+                        aria-label="Selected invoice actions"
+                    >
+                        <span class="mr-auto text-sm font-medium"
+                            >{{ selectedIds.length }} selected</span
+                        >
+                        <Button
+                            variant="outline"
+                            size="sm"
                             @click="voidDialogOpen = true"
-                            ><RotateCcw class="size-4" /> Void
-                            {{ selectedIds.length }} selected</Button
-                        ><Button
+                            ><RotateCcw class="size-4" /> Void selected</Button
+                        >
+                        <Button
                             variant="destructive"
                             size="sm"
-                            :disabled="!selectedIds.length"
                             @click="deleteDialogOpen = true"
-                            ><Trash2 class="size-4" /> Delete
-                            {{ selectedIds.length }} selected</Button
+                            ><Trash2 class="size-4" /> Delete selected</Button
                         >
-                    </div></CardHeader
-                >
-                <CardContent class="p-0">
+                    </div>
                     <p v-if="browseError" class="text-destructive p-4 text-sm">
                         {{ browseError }}
                     </p>
@@ -401,8 +453,8 @@ onBeforeUnmount(() => {
                         <Loader2 class="size-4 animate-spin" /> Loading live
                         QuickBooks invoices…
                     </div>
-                    <div v-else-if="invoices.length" class="overflow-auto">
-                        <table class="w-full text-left text-sm">
+                    <div v-else-if="invoices.length" class="overflow-x-auto">
+                        <table class="w-full min-w-[48rem] text-left text-sm">
                             <thead
                                 class="bg-muted text-muted-foreground text-xs"
                             >
@@ -425,6 +477,7 @@ onBeforeUnmount(() => {
                                         <input
                                             v-if="invoice.canDelete"
                                             type="checkbox"
+                                            :aria-label="`Select invoice ${invoice.docNumber || invoice.qboInvoiceId}`"
                                             :checked="
                                                 selectedIds.includes(
                                                     invoice.qboInvoiceId,
@@ -505,7 +558,7 @@ onBeforeUnmount(() => {
             </Card>
 
             <Card>
-                <CardHeader><CardTitle>Operations</CardTitle></CardHeader>
+                <CardHeader><CardTitle>Recent activity</CardTitle></CardHeader>
                 <CardContent class="p-0"
                     ><div v-if="operations.length" class="divide-y">
                         <div
