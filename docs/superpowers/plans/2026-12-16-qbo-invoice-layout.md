@@ -37,10 +37,10 @@
 - Consumes: existing `searchInvoices`, `exportInvoices`, filter refs, `browseMeta`, and `loadingInvoices`.
 - Produces: the same controls in a search-first layout; no new public interface.
 
-- [ ] **Step 1: Reorganize the page header and filter card.** Use a compact title and connected-company context. Place date range, customer, invoice number, and status in reading order; put Search and Reset together and Export XLSX separately. Add `resetFilters(): void` to restore the initial date range and all statuses, clear text fields, then call `searchInvoices(1)`.
-- [ ] **Step 2: Move the result count and refresh affordance to the top of the invoice browser.** Use `browseMeta.total`; retain the current refresh request and loading indication.
-- [ ] **Step 3: Keep the existing table, empty/error/loading states, pagination, and 100-row size.** Ensure table can scroll horizontally at narrow widths.
-- [ ] **Step 4: Verify.** Run `npm run types:check` and `npm run check`; both pass. Inspect desktop and narrow layouts in the browser.
+- [x] **Step 1: Reorganize the page header and filter card.** Use a compact title and connected-company context. Place date range, customer, invoice number, and status in reading order; put Search and Reset together and Export XLSX separately. Add `resetFilters(): void` to restore the initial date range and all statuses, clear text fields, then call `searchInvoices(1)`.
+- [x] **Step 2: Move the result count and refresh affordance to the top of the invoice browser.** Use `browseMeta.total`; retain the current refresh request and loading indication.
+- [x] **Step 3: Keep the existing table, empty/error/loading states, pagination, and 100-row size.** Ensure table can scroll horizontally at narrow widths.
+- [x] **Step 4: Verify.** Run `npm run types:check` and `npm run check`; both pass. Inspect desktop and narrow layouts in the browser.
 
 ### Task 2: Contextual management and operation visibility
 
@@ -53,7 +53,17 @@
 - Consumes: existing `selectedIds`, `voidDialogOpen`, `deleteDialogOpen`, `operations`, and `hasActiveOperations`.
 - Produces: contextual selection bar and compact active operation status; no new public interface.
 
-- [ ] **Step 1: Move Void and Delete into a toolbar above the table shown only when `selectedIds.length > 0`.** Show the selection count, keep Delete visually distinct, and retain both existing confirmation dialogs.
-- [ ] **Step 2: Surface queued or processing operations near the results.** Keep the complete Recent activity list and download links below the table.
-- [ ] **Step 3: Verify the five Review Focus conditions manually in the browser.** Check keyboard navigation and narrow viewport behavior.
-- [ ] **Step 4: Run final checks.** `npm run types:check`, `npm run check`, and `git diff --check` all pass.
+- [x] **Step 1: Move Void and Delete into a toolbar above the table shown only when `selectedIds.length > 0`.** Show the selection count, keep Delete visually distinct, and retain both existing confirmation dialogs.
+- [x] **Step 2: Surface queued or processing operations near the results.** Keep the complete Recent activity list and download links below the table.
+- [x] **Step 3: Verify the five Review Focus conditions manually in the browser.** Check keyboard navigation and narrow viewport behavior.
+- [x] **Step 4: Run final checks.** `npm run types:check`, `npm run check`, and `git diff --check` all pass.
+
+## Verification
+
+Chromium checks with fixture data covered desktop and 390 px layouts, 100-row
+pagination, selection clearing on page changes and searches, filtered export
+payloads, filter reset, and active operations alongside completed download links.
+
+Both confirmation dialogs require fresh input on each opening. Cancel and Escape
+return keyboard focus to the action that opened the dialog. Browser checks used
+local fixtures for requests and operations.

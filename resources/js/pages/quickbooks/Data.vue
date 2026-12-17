@@ -19,11 +19,13 @@ import CardTitle from '@/components/ui/card/CardTitle.vue';
 import Input from '@/components/ui/input/Input.vue';
 import {
     Dialog,
+    DialogClose,
     DialogContent,
     DialogDescription,
     DialogFooter,
     DialogHeader,
     DialogTitle,
+    DialogTrigger,
 } from '@/components/ui/dialog';
 
 type Operation = {
@@ -269,7 +271,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <Head title="QuickBooks data" />
+    <Head title="Invoices" />
     <div class="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-4 md:p-8">
         <div
             class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
@@ -278,9 +280,11 @@ onBeforeUnmount(() => {
                 <p class="text-sm font-medium text-emerald-600">
                     QuickBooks Online
                 </p>
-                <h1 class="mt-1 text-2xl font-semibold">QBO invoices</h1>
+                <h1 class="mt-1 text-2xl font-semibold">
+                    Manage QuickBooks Invoices
+                </h1>
                 <p class="text-muted-foreground mt-1 text-sm">
-                    Connected QuickBooks company · Live invoice data
+                    Invoices · Connected QuickBooks company · Live data
                 </p>
             </div>
             <Button variant="outline" as-child
@@ -430,18 +434,116 @@ onBeforeUnmount(() => {
                         <span class="mr-auto text-sm font-medium"
                             >{{ selectedIds.length }} selected</span
                         >
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            @click="voidDialogOpen = true"
-                            ><RotateCcw class="size-4" /> Void selected</Button
-                        >
-                        <Button
-                            variant="destructive"
-                            size="sm"
-                            @click="deleteDialogOpen = true"
-                            ><Trash2 class="size-4" /> Delete selected</Button
-                        >
+                        <Dialog v-model:open="voidDialogOpen">
+                            <DialogTrigger as-child>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    @click="voidConfirmation = ''"
+                                >
+                                    <RotateCcw class="size-4" /> Void selected
+                                </Button>
+                            </DialogTrigger>
+                            <DialogContent>
+                                <DialogHeader>
+                                    <DialogTitle
+                                        >Void
+                                        {{ selectedIds.length }} QuickBooks
+                                        invoices?</DialogTitle
+                                    >
+                                    <DialogDescription
+                                        >This is irreversible. The invoices
+                                        remain in QuickBooks’ audit trail with a
+                                        zero financial
+                                        impact.</DialogDescription
+                                    >
+                                </DialogHeader>
+                                <label class="grid gap-2 text-sm font-medium">
+                                    Type <code>VOID</code> to continue
+                                    <Input
+                                        v-model="voidConfirmation"
+                                        autocomplete="off"
+                                    />
+                                </label>
+                                <DialogFooter>
+                                    <DialogClose as-child>
+                                        <Button variant="outline"
+                                            >Cancel</Button
+                                        >
+                                    </DialogClose>
+                                    <Button
+                                        variant="destructive"
+                                        :disabled="
+                                            voidConfirmation !== 'VOID' ||
+                                            voiding
+                                        "
+                                        @click="queueVoid"
+                                    >
+                                        {{
+                                            voiding
+                                                ? 'Queueing…'
+                                                : 'Void invoices'
+                                        }}
+                                    </Button>
+                                </DialogFooter>
+                            </DialogContent>
+                        </Dialog>
+                        <Dialog v-model:open="deleteDialogOpen">
+                            <DialogTrigger as-child>
+                                <Button
+                                    variant="destructive"
+                                    size="sm"
+                                    @click="deleteConfirmation = ''"
+                                >
+                                    <Trash2 class="size-4" /> Delete selected
+                                </Button>
+                            </DialogTrigger>
+                            <DialogContent>
+                                <DialogHeader>
+                                    <DialogTitle
+                                        >Permanently delete
+                                        {{ selectedIds.length }} QBO
+                                        invoices?</DialogTitle
+                                    >
+                                    <DialogDescription
+                                        >Deleted invoices are removed from
+                                        QuickBooks reports and cannot be
+                                        restored by this app. Their audit-log
+                                        entries remain in
+                                        QuickBooks.</DialogDescription
+                                    >
+                                </DialogHeader>
+                                <label class="grid gap-2 text-sm font-medium">
+                                    Type <code>DELETE</code> to continue
+                                    <Input
+                                        v-model="deleteConfirmation"
+                                        autocomplete="off"
+                                    />
+                                </label>
+                                <DialogFooter>
+                                    <DialogClose as-child>
+                                        <Button variant="outline"
+                                            >Cancel</Button
+                                        >
+                                    </DialogClose>
+                                    <Button
+                                        variant="destructive"
+                                        :disabled="
+                                            deleteConfirmation !== 'DELETE' ||
+                                            deleting
+                                        "
+                                        @click="queueDelete"
+                                    >
+                                        <Trash2 class="size-4" />
+                                        {{
+                                            deleting
+                                                ? 'Queueing…'
+                                                : 'Delete permanently'
+                                        }}
+                                    </Button>
+                                </DialogFooter>
+                            </DialogContent>
+                        </Dialog>
                     </div>
                     <p v-if="browseError" class="text-destructive p-4 text-sm">
                         {{ browseError }}
@@ -626,59 +728,4 @@ onBeforeUnmount(() => {
             </Card>
         </template>
     </div>
-
-    <Dialog :open="voidDialogOpen" @update:open="voidDialogOpen = $event"
-        ><DialogContent
-            ><DialogHeader
-                ><DialogTitle
-                    >Void {{ selectedIds.length }} QuickBooks
-                    invoices?</DialogTitle
-                ><DialogDescription
-                    >This is irreversible. The invoices remain in QuickBooks’
-                    audit trail with a zero financial impact.</DialogDescription
-                ></DialogHeader
-            ><label class="grid gap-2 text-sm font-medium"
-                >Type <code>VOID</code> to continue<Input
-                    v-model="voidConfirmation"
-                    autocomplete="off" /></label
-            ><DialogFooter
-                ><Button variant="outline" @click="voidDialogOpen = false"
-                    >Cancel</Button
-                ><Button
-                    variant="destructive"
-                    :disabled="voidConfirmation !== 'VOID' || voiding"
-                    @click="queueVoid"
-                    >{{ voiding ? 'Queueing…' : 'Void invoices' }}</Button
-                ></DialogFooter
-            ></DialogContent
-        ></Dialog
-    >
-    <Dialog :open="deleteDialogOpen" @update:open="deleteDialogOpen = $event"
-        ><DialogContent
-            ><DialogHeader
-                ><DialogTitle
-                    >Permanently delete {{ selectedIds.length }} QBO
-                    invoices?</DialogTitle
-                ><DialogDescription
-                    >Deleted invoices are removed from QuickBooks reports and
-                    cannot be restored by this app. Their audit-log entries
-                    remain in QuickBooks.</DialogDescription
-                ></DialogHeader
-            ><label class="grid gap-2 text-sm font-medium"
-                >Type <code>DELETE</code> to continue<Input
-                    v-model="deleteConfirmation"
-                    autocomplete="off" /></label
-            ><DialogFooter
-                ><Button variant="outline" @click="deleteDialogOpen = false"
-                    >Cancel</Button
-                ><Button
-                    variant="destructive"
-                    :disabled="deleteConfirmation !== 'DELETE' || deleting"
-                    @click="queueDelete"
-                    ><Trash2 class="size-4" />
-                    {{ deleting ? 'Queueing…' : 'Delete permanently' }}</Button
-                ></DialogFooter
-            ></DialogContent
-        ></Dialog
-    >
 </template>
