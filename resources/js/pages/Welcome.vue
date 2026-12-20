@@ -14,7 +14,7 @@ import Button from '@/components/ui/button/Button.vue';
 import { dashboard, login, register } from '@/routes';
 
 const page = usePage();
-const appName = computed(() => page.props.name ?? 'InvoiceFlow');
+const appName = computed(() => page.props.name ?? 'QuickBooks Transactions');
 const dashboardUrl = computed(() =>
     page.props.currentTeam ? dashboard(page.props.currentTeam.slug).url : '/',
 );

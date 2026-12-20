@@ -22,6 +22,7 @@ Route::prefix('{current_team}')
         Route::post('imports', [InvoiceImportController::class, 'store'])->name('imports.store');
         Route::get('imports/{invoiceImport}', [InvoiceImportController::class, 'show'])->name('imports.show');
         Route::post('imports/{invoiceImport}/retry', [InvoiceImportController::class, 'retry'])->name('imports.retry');
+        Route::delete('imports/{invoiceImport}', [InvoiceImportController::class, 'destroy'])->name('imports.destroy');
 
         Route::get('schedule', [ScheduledImportController::class, 'index'])->name('schedules.index');
         Route::post('schedule', [ScheduledImportController::class, 'store'])->name('schedules.store');

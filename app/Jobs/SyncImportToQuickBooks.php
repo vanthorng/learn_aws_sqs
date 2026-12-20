@@ -33,10 +33,10 @@ class SyncImportToQuickBooks implements ShouldQueue
         $import = InvoiceImport::with(['team.quickbooksConnection', 'records'])->findOrFail($this->importId);
         $connection = $import->team->quickbooksConnection;
 
-        if (! $connection) {
+        if (! $connection || $import->qbo_realm_id === null || $import->qbo_realm_id !== $connection->realm_id) {
             $import->update([
                 'qbo_sync_status' => 'failed',
-                'qbo_sync_error' => 'QuickBooks is not connected for this team.',
+                'qbo_sync_error' => 'The QuickBooks company for this import is not connected.',
             ]);
             $this->safeBroadcast($import, 'qbo_sync_failed');
             $notifyImportOutcome->handle($import, 'quickbooks_sync_failed');

@@ -39,10 +39,12 @@ class DashboardController extends Controller
             'overview' => [
                 'queuedImports' => InvoiceImport::query()
                     ->where('team_id', $current_team->id)
+                    ->where('qbo_realm_id', $current_team->quickbooksConnection?->realm_id)
                     ->whereIn('status', ['pending', 'processing'])
                     ->count(),
                 'completedImports' => InvoiceImport::query()
                     ->where('team_id', $current_team->id)
+                    ->where('qbo_realm_id', $current_team->quickbooksConnection?->realm_id)
                     ->where('status', 'completed')
                     ->count(),
                 'upcomingSchedules' => ScheduledImport::query()
@@ -52,6 +54,7 @@ class DashboardController extends Controller
             ],
             'recentImports' => InvoiceImport::query()
                 ->where('team_id', $current_team->id)
+                ->where('qbo_realm_id', $current_team->quickbooksConnection?->realm_id)
                 ->latest()
                 ->limit(5)
                 ->get()
