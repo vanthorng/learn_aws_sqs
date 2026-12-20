@@ -1,52 +1,52 @@
 version: 0.2
 
 env:
-  shell: bash
-  variables:
-    COMPOSER_ALLOW_SUPERUSER: '1'
+    shell: bash
+    variables:
+        COMPOSER_ALLOW_SUPERUSER: '1'
 
 phases:
-  install:
-    runtime-versions:
-      php: '8.4'
-      nodejs: 22
-    commands:
-      - composer install --no-interaction --no-progress --prefer-dist
-      - npm ci
+    install:
+        runtime-versions:
+            php: '8.4'
+            nodejs: 22
+        commands:
+            - composer install --no-interaction --no-progress --prefer-dist
+            - npm ci
 
-  pre_build:
-    commands:
-      - cp .env.example .env
-      - php artisan key:generate --force
+    pre_build:
+        commands:
+            - cp .env.example .env
+            - php artisan key:generate --force
 
-  build:
-    commands:
-      - php artisan test
-      - node --test tests/js/*.test.mjs
-      - composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist
-      - npm run build
-      - test -s public/build/manifest.json
+    build:
+        commands:
+            - php artisan test
+            - node --test tests/js/*.test.mjs
+            - composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist
+            - npm run build
+            - test -s public/build/manifest.json
 
 artifacts:
-  # Elastic Beanstalk expects the application files at the artifact root.
-  files:
-    - '.ebextensions/**/*'
-    - '.platform/**/*'
-    - 'app/**/*'
-    - 'bootstrap/**/*'
-    - 'config/**/*'
-    - 'database/**/*'
-    - 'public/**/*'
-    - 'resources/**/*'
-    - 'routes/**/*'
-    - 'storage/**/*'
-    - 'vendor/**/*'
-    - artisan
-    - composer.json
-    - composer.lock
-  exclude-paths:
-    - 'bootstrap/cache/*.php'
-    - 'database/*.sqlite*'
-    - 'public/hot'
-    - 'storage/framework/views/*.php'
-    - 'storage/logs/*.log'
+    # Elastic Beanstalk expects the application files at the artifact root.
+    files:
+        - '.ebextensions/**/*'
+        - '.platform/**/*'
+        - 'app/**/*'
+        - 'bootstrap/**/*'
+        - 'config/**/*'
+        - 'database/**/*'
+        - 'public/**/*'
+        - 'resources/**/*'
+        - 'routes/**/*'
+        - 'storage/**/*'
+        - 'vendor/**/*'
+        - artisan
+        - composer.json
+        - composer.lock
+    exclude-paths:
+        - 'bootstrap/cache/*.php'
+        - 'database/*.sqlite*'
+        - 'public/hot'
+        - 'storage/framework/views/*.php'
+        - 'storage/logs/*.log'
