@@ -45,7 +45,14 @@ class QuickBooksDataController extends Controller
             'doc_number' => ['nullable', 'string', 'max:255'],
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
-        $results = $client->browseInvoices($current_team->quickbooksConnection, $validated);
+        $results = $client->browseInvoices($current_team->quickbooksConnection, [
+            'from_date' => (string) $validated['from_date'],
+            'to_date' => (string) $validated['to_date'],
+            'statuses' => array_values($validated['statuses']),
+            'customer' => $validated['customer'] ?? null,
+            'doc_number' => $validated['doc_number'] ?? null,
+            'page' => (int) ($validated['page'] ?? 1),
+        ]);
 
         return response()->json([
             'data' => array_map(fn (array $invoice) => [
