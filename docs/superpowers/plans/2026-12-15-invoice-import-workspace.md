@@ -8,7 +8,7 @@
 
 **Tech Stack:** Vue 3, TypeScript, Inertia, Tailwind, Laravel.
 
-**Spec:** `docs/superpowers/specs/2026-12-15-invoice-import-workspace-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-15-invoice-import-workspace-design.md` 
 
 ## Global Constraints
 
