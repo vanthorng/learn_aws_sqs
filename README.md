@@ -2,17 +2,17 @@
 
 ## AWS Elastic Beanstalk deployment
 
-This repository is prepared for the Elastic Beanstalk PHP platform. The `.platform` directory makes Nginx serve Laravel from `public/` and warms framework caches after deployment.
+Use the Elastic Beanstalk PHP 8.4 branch on Amazon Linux 2023 with Nginx. The `.ebextensions` configuration sets the document root to `/public` and configures PHP upload limits. The `.platform` configuration supplies Laravel's Nginx routing and rebuilds local framework caches on application and configuration deployments. If the environment already has a document-root override, set it to `/public`. For load-balanced environments, configure the HTTP health check path to `/up`.
 
 Before creating an environment, build the production assets in the deployment artifact:
 
 ```bash
+composer install --no-dev --optimize-autoloader --no-interaction
 npm ci
 npm run build
-composer install --no-dev --optimize-autoloader --no-interaction
 ```
 
-Choose an Elastic Beanstalk PHP platform compatible with the PHP version in `composer.json`. Configure these environment properties in Elastic Beanstalk (or reference them from AWS Secrets Manager): `APP_KEY`, `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL`, database credentials, `CACHE_STORE`, `SESSION_DRIVER`, mail credentials, Pusher credentials, and the required AWS/S3/SQS values listed below. Do not commit a production `.env` file.
+Configure these environment properties in Elastic Beanstalk (or reference them from AWS Secrets Manager): `APP_KEY`, `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL`, database credentials, `CACHE_STORE`, `SESSION_DRIVER`, mail credentials, Pusher credentials, and the required AWS/S3/SQS values listed below. Do not commit a production `.env` file.
 
 Use an RDS database and persistent services for production: `IMPORTS_DISK=s3`, `IMPORT_QUEUE_CONNECTION=sqs`, `IMPORT_QUEUE`, `SQS_QUEUE`, `SQS_DLQ`, `AWS_DEFAULT_REGION`, and `AWS_BUCKET`. Attach an instance profile that grants only the S3 and SQS permissions this application requires; prefer the instance role over long-lived AWS access keys.
 
@@ -20,14 +20,14 @@ Run `php artisan migrate --force` as a controlled, one-off deployment step after
 
 ### GitHub Actions CD
 
-Pushing to `production` runs CI first. When it succeeds, `.github/workflows/deploy-production.yml` builds a production source bundle and deploys it to Elastic Beanstalk. Create a protected GitHub environment named `production`, then configure these environment variables:
+Pushing to `production` runs CI first. When it succeeds, `.github/workflows/deploy-production.yml` builds the tested commit, checks that it is still the tip of `production`, and deploys it to Elastic Beanstalk. GitHub runs this workflow from the repository's default branch, so any branch restrictions on the protected `production` environment must allow that branch. Configure these environment variables:
 
 - `AWS_REGION`
 - `AWS_ROLE_ARN` — the ARN of the GitHub OIDC deployment role
 - `EB_APPLICATION_NAME`
 - `EB_ENVIRONMENT_NAME`
 
-The workflow resolves Elastic Beanstalk's managed S3 bucket automatically, so no artifact-bucket variable is needed. Set `VITE_PUSHER_APP_KEY` and `VITE_PUSHER_APP_CLUSTER` as `production` environment secrets so they are available while Vite builds the browser bundle. Configure GitHub OIDC to allow this repository's `production` environment to assume the deployment role. The role needs permission to upload the bundle to the artifact bucket and to create, describe, and update Elastic Beanstalk application versions/environments. The Elastic Beanstalk instance profile also needs `s3:GetObject` access to the uploaded bundle.
+The workflow resolves Elastic Beanstalk's managed S3 bucket automatically. Set `VITE_PUSHER_APP_KEY` and `VITE_PUSHER_APP_CLUSTER` as `production` environment secrets so they are available while Vite builds the browser bundle. Configure GitHub OIDC to allow this repository's `production` environment to assume the deployment role. The role needs permission to resolve the EB storage location, upload the bundle, create application versions, update and describe the environment, and read deployment events. The Elastic Beanstalk instance profile also needs `s3:GetObject` access to the uploaded bundle. The workflow requires the requested version to report `Ready` and `Green`.
 
 The web environment does not run workers or the scheduler. Run a separate worker environment/process with the same application settings (see the queue command below).
 
